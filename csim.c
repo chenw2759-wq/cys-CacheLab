@@ -58,9 +58,65 @@ static void usage(const char *prog)
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    uint64_t set_index = 0;
+    uint64_t tag = 0;
+
+    if (b < 64) {
+        set_index = (addr >> b) & ((UINT64_C(1) << s) - 1);
+    }
+
+    /* tag */
+    if (s + b < 64) {
+        tag = addr >> (s + b);
+    }
+
+    /*目标组首行*/
+    line_t *set = cache + (size_t)set_index * (size_t)E;
+    int i;
+    int free_line = -1;
+
+    /* 每次访问都推进逻辑时间 */
+    tick++;
+    /* 先查找是否命中，同时记录第一个无效行 */
+    for (i = 0; i < E; i++) {
+        if (set[i].valid && set[i].tag == tag) {
+            hits++;
+            set[i].last_used = tick;
+            if (verbose)
+                printf(" hit");
+            return;
+        }
+
+        if (!set[i].valid && free_line == -1) {
+            free_line = i;
+        }
+    }
+    /* 没有命中 */
+    misses++;
+    /* 组内有无效行：直接装入，不需要 eviction */
+    if (free_line != -1) {
+        set[free_line].valid = 1;
+        set[free_line].tag = tag;
+        set[free_line].last_used = tick;
+        if (verbose)
+            printf(" miss");
+        return;
+    }
+/* 组内如果所有缓存都全部有效：则按 LRU 选择最久未使用的行 */
+    int lru_line=0;
+    for (i = 1; i < E; i++) {
+        if (set[i].last_used < set[lru_line].last_used) {
+            lru_line = i;
+        }
+    }
+    /* 换出旧块并装入新块 */
+    evictions++;
+    set[lru_line].tag = tag;
+    set[lru_line].last_used = tick;
+    if (verbose)
+        printf(" miss eviction");
 }
+
 
 /* replay - run every data access in the trace through the cache */
 static void replay(FILE *fp)

@@ -22,8 +22,113 @@ int is_transpose(int M, int N, int A[N][M], int B[M][N]);
 char transpose_submit_desc[] = "Transpose submission";
 void transpose_submit(int M, int N, int A[N][M], int B[M][N])
 {
-}
+    int a,b,c,d,tmp;
+    int reg0, reg1, reg2, reg3;
+    int reg4, reg5, reg6, reg7;
 
+    /* 32×32：8×8 分块 */
+    if (M == 32 && N == 32) {
+        for (a = 0; a < N; a += 8) {
+            for (b = 0; b < M; b += 8) {
+                for (c = a; c < a + 8; c++) {
+                    reg0 = A[c][b];
+                    reg1 = A[c][b + 1];
+                    reg2 = A[c][b + 2];
+                    reg3 = A[c][b + 3];
+                    reg4 = A[c][b + 4];
+                    reg5 = A[c][b + 5];
+                    reg6 = A[c][b + 6];
+                    reg7 = A[c][b + 7];
+
+                    B[b][c]     = reg0;
+                    B[b + 1][c] = reg1;
+                    B[b + 2][c] = reg2;
+                    B[b + 3][c] = reg3;
+                    B[b + 4][c] = reg4;
+                    B[b + 5][c] = reg5;
+                    B[b + 6][c] = reg6;
+                    B[b + 7][c] = reg7;
+                }
+            }
+        }
+        return;
+    }
+
+    /* 64×64：利用 B 作为暂存区，两阶段完成 8×8 块 */
+    if (M == 64 && N == 64) {
+        for (a = 0; a < N; a += 8) {
+            for (b = 0; b < M; b += 8) {
+                /* 阶段 1：处理 A 的上 4 行 */
+                for (c = a; c < a + 4; c++) {
+                    reg0 = A[c][b];
+                    reg1 = A[c][b + 1];
+                    reg2 = A[c][b + 2];
+                    reg3 = A[c][b + 3];
+                    reg4 = A[c][b + 4];
+                    reg5 = A[c][b + 5];
+                    reg6 = A[c][b + 6];
+                    reg7 = A[c][b + 7];
+
+                    B[b][c]         = reg0;
+                    B[b][c + 4]     = reg4;
+                    B[b + 1][c]     = reg1;
+                    B[b + 1][c + 4] = reg5;
+                    B[b + 2][c]     = reg2;
+                    B[b + 2][c + 4] = reg6;
+                    B[b + 3][c]     = reg3;
+                    B[b + 3][c + 4] = reg7;
+                }
+
+                /* 阶段 2：读取暂存值和 A 的下 4 行 */
+                for (c = 0; c < 4; c++) {
+                    reg0 = A[a + 4][b + c];
+                    reg1 = A[a + 5][b + c];
+                    reg2 = A[a + 6][b + c];
+                    reg3 = A[a + 7][b + c];
+
+                    reg4 = B[b + c][a + 4];
+                    reg5 = B[b + c][a + 5];
+                    reg6 = B[b + c][a + 6];
+                    reg7 = B[b + c][a + 7];
+
+                    B[b + c][a + 4] = reg0;
+                    B[b + c][a + 5] = reg1;
+                    B[b + c][a + 6] = reg2;
+                    B[b + c][a + 7] = reg3;
+
+                    reg0 = A[a + 4][b + c + 4];
+                    reg1 = A[a + 5][b + c + 4];
+                    reg2 = A[a + 6][b + c + 4];
+                    reg3 = A[a + 7][b + c + 4];
+
+                    B[b + c + 4][a]     = reg4;
+                    B[b + c + 4][a + 4] = reg0;
+                    B[b + c + 4][a + 1] = reg5;
+                    B[b + c + 4][a + 5] = reg1;
+                    B[b + c + 4][a + 2] = reg6;
+                    B[b + c + 4][a + 6] = reg2;
+                    B[b + c + 4][a + 3] = reg7;
+                    B[b + c + 4][a + 7] = reg3;
+                }
+            }
+        }
+        return;
+    }
+        /* 61×67：23×23 分块，并处理不完整的边缘块 */
+    if (M == 61 && N == 67) {
+        for (a = 0; a < N; a += 23) {
+            for (b = 0; b < M; b += 23) {
+                for (c = a; c < a + 23 && c < N; c++) {
+                    for (d = b; d < b + 23 && d < M; d++) {
+                        tmp = A[c][d];
+                        B[d][c] = tmp;
+                    }
+                }
+            }
+        }
+        return;
+    }
+}
 /*
  * You can define additional transpose functions below. We've defined
  * a simple one below to help you get started.
